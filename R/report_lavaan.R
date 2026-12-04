@@ -28,15 +28,17 @@ summarize_cb_measurement <- function(object, alpha = 0.05) {
 
   # Get descriptives and correlations
   available_item_names <- intersect(names(object$data), model$item_names)
-  if (fit_options$missing == "listwise") {
+  item_data <- object$data[, available_item_names, drop = FALSE]
+  if (fit_options$missing %in% c("listwise", "pairwise")) {
     cases <- lavaan::lavInspect(lavaan_output, "case.idx")
-    item_correlations <- stats::cor(
-      object$data[cases, available_item_names, drop = FALSE]
-    )
-  } else {
+    use <- if (fit_options$missing == "pairwise") "pairwise.complete.obs" else "everything"
+    item_correlations <- stats::cor(item_data[cases, , drop = FALSE], use = use)
+  } else if (anyNA(item_data)) {
     sample_cov <- lavaan::lavInspect(lavaan_output, "sampstat")$cov
     item_cov <- sample_cov[available_item_names, available_item_names, drop = FALSE]
     item_correlations <- stats::cov2cor(item_cov)
+  } else {
+    item_correlations <- stats::cor(item_data)
   }
   construct_correlations <- lavaan::lavInspect(lavaan_output, what = "cor.lv")
 

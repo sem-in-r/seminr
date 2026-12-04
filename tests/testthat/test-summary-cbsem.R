@@ -157,3 +157,27 @@ test_that("Item correlations follow the fitted missing data method", {
                  stats::cov2cor(cov[items, items, drop = FALSE]))
   }
 })
+
+test_that("Ordinal pairwise summaries retain Pearson item correlations", {
+  data <- mobi
+  mm <- constructs(
+    reflective("Image", multi_items("IMAG", 1:5)),
+    reflective("Expectation", multi_items("CUEX", 1:3)),
+    reflective("Satisfaction", multi_items("CUSA", 1:3))
+  )
+  items <- intersect(names(data), construct_items(mm))
+  data[items] <- lapply(data[items], function(item) {
+    as.numeric(cut(item, c(-Inf, 6, 8, Inf)))
+  })
+  incomplete <- data
+  incomplete$IMAG2[1:10] <- NA
+  incomplete$CUSA3[11:20] <- NA
+
+  for (observed in list(data, incomplete)) {
+    fit <- estimate_cfa(observed, mm, estimator = "WLSMV",
+                       ordered = items, missing = "pairwise")
+    used_rows <- lavaan::lavInspect(fit$lavaan_output, "case.idx")
+    expect_equal(summary(fit)$descriptives$correlations$items,
+                 stats::cor(observed[used_rows, items], use = "pairwise.complete.obs"))
+  }
+})
