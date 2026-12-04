@@ -120,3 +120,40 @@ test_that("Summary of CFA has reliability values", {
   expect_equal(nrow(cfa_summary$quality$reliability), 3)
   expect_true(all(cfa_summary$quality$reliability > 0))
 })
+
+test_that("Item correlations for complete data are ordinary correlations", {
+  items <- intersect(names(mobi), cfa_summary$model$item_names)
+  expect_equal(cfa_summary$descriptives$correlations$items,
+               stats::cor(mobi[, items]))
+})
+
+test_that("Item correlations follow the fitted missing data method", {
+  data <- mobi[1:200, ]
+  data$IMAG2[1:10] <- NA
+  data$CUEX1[11:20] <- NA
+  data$CUSA3[21:30] <- NA
+  mm <- constructs(
+    reflective("Image", multi_items("IMAG", 1:5)),
+    reflective("Expectation", multi_items("CUEX", 1:3)),
+    reflective("Satisfaction", multi_items("CUSA", 1:3))
+  )
+  sm <- relationships(
+    paths(from = c("Image", "Expectation"), to = "Satisfaction")
+  )
+
+  items <- intersect(names(data), construct_items(mm))
+  listwise <- estimate_cbsem(data, mm, sm, missing = "listwise")
+  used_rows <- lavaan::lavInspect(listwise$lavaan_output, "case.idx")
+  expect_equal(summary(listwise)$descriptives$correlations$items,
+               stats::cor(data[used_rows, items]))
+
+  fits <- list(
+    estimate_cbsem(data, mm, sm, missing = "ml"),
+    estimate_cfa(data, mm, missing = "ml")
+  )
+  for (fit in fits) {
+    cov <- lavaan::lavInspect(fit$lavaan_output, "sampstat")$cov
+    expect_equal(summary(fit)$descriptives$correlations$items,
+                 stats::cov2cor(cov[items, items, drop = FALSE]))
+  }
+})
