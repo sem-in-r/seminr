@@ -1,12 +1,13 @@
 # Creates summary statistics for a cbsem object for summary and print functions
 summarize_cb_measurement <- function(object, alpha = 0.05) {
   lavaan_output <- object$lavaan_output
+  fit_options <- lavaan::lavInspect(lavaan_output, "options")
   estimates <- lavaan::standardizedSolution(lavaan_output)
 
   model <- list(
     item_names       = construct_items(object$measurement_model),
     construct_names  = construct_names(object$measurement_model),
-    estimation       = lavaan::lavInspect(lavaan_output, "options")$estimator
+    estimation       = fit_options$estimator
   )
 
   # Get standardized parameter estimates (won't contain R^2)
@@ -27,7 +28,18 @@ summarize_cb_measurement <- function(object, alpha = 0.05) {
 
   # Get descriptives and correlations
   available_item_names <- intersect(names(object$data), model$item_names)
-  item_correlations <- stats::cor(object$data[, available_item_names])
+  item_data <- object$data[, available_item_names, drop = FALSE]
+  if (fit_options$missing %in% c("listwise", "pairwise")) {
+    cases <- lavaan::lavInspect(lavaan_output, "case.idx")
+    use <- if (fit_options$missing == "pairwise") "pairwise.complete.obs" else "everything"
+    item_correlations <- stats::cor(item_data[cases, , drop = FALSE], use = use)
+  } else if (anyNA(item_data)) {
+    sample_cov <- lavaan::lavInspect(lavaan_output, "sampstat")$cov
+    item_cov <- sample_cov[available_item_names, available_item_names, drop = FALSE]
+    item_correlations <- stats::cov2cor(item_cov)
+  } else {
+    item_correlations <- stats::cor(item_data)
+  }
   construct_correlations <- lavaan::lavInspect(lavaan_output, what = "cor.lv")
 
   list(
@@ -36,7 +48,7 @@ summarize_cb_measurement <- function(object, alpha = 0.05) {
       engine = list(
         pkgname = "lavaan",
         version = lavaan::lavInspect(lavaan_output, "version"),
-        estimator = lavaan::lavInspect(lavaan_output, "options")$estimator
+        estimator = fit_options$estimator
       ),
       syntax  = object$lavaan_model,
       call    = lavaan_output@call
