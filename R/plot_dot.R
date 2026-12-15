@@ -334,50 +334,7 @@ dot_graph.measurement_model <-
     if (length(unusedParams))
       stop('Unused parameters: ', paste(unusedParams, collapse = ', '))
 
-  if (is.null(theme)) {
-      thm <- seminr_theme_get()
-  } else {
-      thm <- theme
-  }
-
-  # THIS IS AN ARTIFICAL MODEL THAT LETS ME REUSE THE OLD PLOTTING FUNCTION,
-  # THIS is unnecessary complex(?).
-  mm <- mm2matrix(model)
-  as.data.frame(mm) -> mmodel
-
-  hocs <- model$higher_order_composite
-
-  a_model <- list(measurement_model = model,
-                mmMatrix = mm,
-                smMatrix = matrix(rep(unique(mmodel$construct),2),
-                                  ncol = 2,
-                                  nrow = length(unique(mmodel$construct)),
-                                  dimnames = list(NULL, c("source", "target"))),
-                outer_weights = matrix(c(1), # add only 1s
-                                       ncol = length(unique(mmodel$construct) ),
-                                       dimnames = list(unique(mmodel$measurement),
-                                                       unique(mmodel$construct) ),
-                                       nrow = length(unique(mmodel$measurement) )
-                                       ),
-                outer_loadings = matrix(c(1), # add only 1s
-                                       ncol = length(unique(mmodel$construct) ),
-                                       dimnames = list(unique(mmodel$measurement),
-                                                       unique(mmodel$construct) ),
-                                       nrow = length(unique(mmodel$measurement) )
-                ),
-                constructs = unique(mmodel$construct),
-                mmVariables = unique(mmodel$measurement)
-  )
-  if (length(hocs) > 0) {
-    a_model$hoc <- TRUE
-  }
-  class(a_model) <- "pls_model"
-
-
-  # adjust themes to correct for artifical information
-  thm$mm.edge.width_multiplier <- 1
-  thm$mm.edge.label.show <- FALSE
-  dot_graph(a_model, title = title, theme = thm, measurement_only = TRUE)
+    dot_graph_specification(mm2matrix(model), NULL, title, theme, measurement_only = TRUE)
 }
 
 
@@ -425,46 +382,7 @@ dot_graph.structural_model <-
     stop('Unused parameters: ', paste(unusedParams, collapse = ', '))
 
 
-    if (is.null(theme)) {
-      thm <- seminr_theme_get()
-    } else {
-      thm <- theme
-    }
-
-    # THIS IS AN ARTIFICAL MODEL THAT LETS ME REUSE THE OLD PLOTTING FUNCTION,
-    # THIS is unnecessary complex(?).
-    sm_constructs <- construct_names(model)
-    mm_list <- list()
-    for (i in sm_constructs) {
-      mm_list[[i]] <- reflective(i, paste0(i,"_dummy"))
-    }
-    measurement_model <- do.call(constructs, mm_list)
-    mm <- mm2matrix( measurement_model )
-    as.data.frame(mm) -> mmodel
-    a_model <- list(measurement_model = measurement_model,
-                  mmMatrix = matrix(),
-                  smMatrix = model,
-                  outer_weights = matrix(c(1), # add only 1s
-                                         ncol = length(unique(mmodel$construct)),
-                                         dimnames = list(unique(mmodel$measurement),
-                                                         unique(mmodel$construct)),
-                                         nrow = length(unique(mmodel$measurement))
-                  ),
-                  path_coef = matrix(c(1),
-                                     ncol = length(sm_constructs),
-                                     nrow = length(sm_constructs),
-                                     dimnames = list(sm_constructs, sm_constructs)),
-                  constructs = unique(mmodel$construct),
-                  mmVariables = unique(mmodel$measurement)
-    )
-
-    class(a_model) <- "pls_model"
-
-
-    thm$sm.edge.width_multiplier <- 1
-    thm$sm.edge.label.show <- FALSE
-
-    dot_graph(a_model, title = title, theme = thm, structure_only = TRUE)
+  dot_graph_specification(NULL, model, title, theme, structure_only = TRUE)
 }
 
 
@@ -495,66 +413,74 @@ dot_graph.specified_model <-  function(model,
     stop('Unused parameters: ', paste(unusedParams, collapse = ', '))
 
 
+  dot_graph_specification(
+    mm2matrix(model$measurement_model), model$structural_model, title, theme,
+    measurement_only, structure_only
+  )
+}
+
+
+dot_graph_specification <- function(mm, sm, title, theme,
+                                    measurement_only = FALSE, structure_only = FALSE) {
   if (is.null(theme)) {
-    thm <- seminr_theme_get()
-  } else {
-    thm <- theme
+    theme <- seminr_theme_get()
+  }
+  if (!is.null(sm)) {
+    theme$sm.edge.width_multiplier <- 1
+    theme$sm.edge.label.show <- FALSE
+  }
+  if (!is.null(mm)) {
+    theme$mm.edge.width_multiplier <- 1
+    theme$mm.edge.label.show <- FALSE
   }
 
-  # THIS IS AN ARTIFICAL MODEL THAT LETS ME REUSE THE OLD PLOTTING FUNCTION,
-  # THIS is unnecessary complex(?).
+  constructs <- if (is.null(mm)) construct_names(sm) else all_constructs(mm)
+  items <- if (is.null(mm)) character() else all_items(mm)
+  theme <- size_dot_nodes(theme, title, constructs, items)
 
+  node_names <- constructs
+  if (!structure_only || measurement_only) {
+    node_names <- structural_plot_nodes(constructs, mm)
+  }
+  if (!measurement_only && !is.null(sm)) {
+    node_names <- c(node_names, setdiff(all_interactions(sm), node_names))
+  }
+  nodes <- vapply(node_names, function(construct) {
+    type <- if (is_interaction(construct)) {
+      "interaction"
+    } else if (is.null(mm)) {
+      "C"
+    } else {
+      construct_mode(mm, construct)
+    }
+    format_sm_node(construct, type, theme)
+  }, character(1))
+  paths <- if (measurement_only) NULL else extract_sm_edges(NULL, theme, sm = sm)
+  structural <- format_structural_subgraph(paste0(nodes, collapse = "\n"), paths, theme)
 
+  measurement <- ""
+  if (!structure_only) {
+    measurement_constructs <- constructs
+    exogenous <- constructs
+    if (!is.null(sm)) {
+      measurement_constructs <- intersect(construct_names(sm), constructs)
+      exogenous <- all_exogenous(sm)
+    }
+    measurement <- format_measurement_subgraphs(length(measurement_constructs), function(index) {
+      construct <- measurement_constructs[[index]]
+      if (is_interaction(construct)) {
+        return("")
+      }
+      type <- construct_mode(mm, construct)
+      items <- construct_items(mm, construct)
+      endogenous <- is_endogenous_measurement(mm, construct, type, exogenous)
+      nodes <- format_mm_nodes(items, type, theme)
+      edges <- format_mm_edges(construct, items, type, endogenous, theme)
+      format_measurement_subgraph(index, type, endogenous, nodes, edges, theme)
+    })
+  }
 
-   #<- unique(model$structural_model[,1])
-  #mm_list <- list()
-  #for (i in sm_constructs) {
-  #  mm_list[[i]] <- reflective(i, paste0(i,"_dummy"))
-  #}
-  #measurement_model <- do.call(constructs, mm_list)
-  #mm <- mm2matrix( measurement_model )
-  #as.data.frame(mm) -> mmodel
-
-  measurement_model <- model$measurement_model
-  mm <- mm2matrix( measurement_model )
-  as.data.frame(mm) -> mmodel
-  sm_constructs <- unique(mmodel$construct)
-
-
-  weight_matrix <- matrix(c(1), # add only 1s
-         ncol = length(unique(mmodel$construct)),
-         dimnames = list(unique(mmodel$measurement),
-                         unique(mmodel$construct)),
-         nrow = length(unique(mmodel$measurement))
-  )
-
-  path_matrix <- matrix(c(1),
-                        ncol = length(sm_constructs),
-                        nrow = length(sm_constructs),
-                        dimnames = list(sm_constructs, sm_constructs))
-
-
-
-  # specify artificial model
-  a_model <- list(measurement_model = measurement_model,
-                  mmMatrix = mm,
-                  smMatrix = model$structural_model,
-                  outer_weights = weight_matrix,
-                  outer_loadings = weight_matrix,
-                  path_coef = path_matrix,
-                  constructs = unique(mmodel$construct),
-                  mmVariables = unique(mmodel$measurement)
-  )
-
-  class(a_model) <- "pls_model"
-
-
-  thm$sm.edge.width_multiplier <- 1
-  thm$sm.edge.label.show <- FALSE
-  thm$mm.edge.width_multiplier <- 1
-  thm$mm.edge.label.show <- FALSE
-
-  dot_graph(a_model, title = title, theme = thm, measurement_only = measurement_only, structure_only = structure_only)
+  format_dot_graph(theme, structural, measurement)
 }
 
 
@@ -617,50 +543,38 @@ dot_graph.pls_model <- function(model,
     }
   }
 
-  if (thm$plot.title == "") {
-    thm$plot.title <- title
-  }
+  thm <- size_dot_nodes(thm, title, model$constructs, model$mmVariables)
 
-  global_style <- get_global_style(theme = thm)
-
-  # rewrite size defaults in theme
-  thm$sm.node.width  <- get_construct_element_size(model, thm)[1]
-  thm$sm.node.height <- get_construct_element_size(model, thm)[2] * 2 # two lines, could be optimized
-
-  thm$mm.node.width <- get_manifest_element_size(model, thm)[1]
-  thm$mm.node.height <- get_manifest_element_size(model, thm)[2]
-
-
-  # generate components ---
-  sm <- ""
-  mm <- ""
-  # replace needed parts
-  # do not change the order in if-else statement as some artificial models only work with either function
-  if (measurement_only) {
-    sm <- dot_component_sm_parts(model = model, theme = thm)
-  } else {
-    sm <- dot_component_sm(
-      model = model, theme = thm, structure_only = structure_only, alpha = alpha
-    )
-  }
-  if (structure_only) {
-    mm <- ""
-  } else {
-    mm <- dot_component_mm(model = model, theme = thm)
-  }
-  # do not change end - - - -
-
-  glue_dot(paste0("digraph G {\n",
-                  "\n<<global_style>>\n",
-                  "\n<<sm>>",
-                  "\n<<mm>>",
-                  "\n}\n"))
+  nodes <- extract_sm_nodes(model, thm, structure_only = structure_only && !measurement_only)
+  paths <- if (measurement_only) NULL else extract_sm_edges(model, thm, alpha = alpha)
+  structural <- format_structural_subgraph(nodes, paths, thm)
+  measurement <- if (structure_only) "" else dot_component_mm(model, thm)
+  format_dot_graph(thm, structural, measurement)
 }
 
+size_dot_nodes <- function(theme, title, constructs, items) {
+  if (theme$plot.title == "") {
+    theme$plot.title <- title
+  }
+  construct_size <- get_construct_element_size(constructs, theme)
+  theme$sm.node.width <- construct_size[1]
+  theme$sm.node.height <- construct_size[2] * 2
+  if (length(items)) {
+    item_size <- get_manifest_element_size(items, theme)
+    theme$mm.node.width <- item_size[1]
+    theme$mm.node.height <- item_size[2]
+  }
+  theme
+}
 
-
-
-
+format_dot_graph <- function(theme, structural, measurement) {
+  global_style <- get_global_style(theme)
+  glue_dot(paste0("digraph G {\n",
+                  "\n<<global_style>>\n",
+                  "\n<<structural>>",
+                  "\n<<measurement>>",
+                  "\n}\n"))
+}
 
 
 # ___________________  ----
@@ -694,11 +608,11 @@ get_global_style <- function(theme, layout = "dot") {
 #'
 #' Currently orients on reflective theme settings
 #'
-#' @param model the model to use
+#' @param constructs the construct names
 #' @param theme the theme to use
 #'
 #' @return Returns a two-element vector with c(width, height)
-get_construct_element_size <- function(model, theme) {
+get_construct_element_size <- function(constructs, theme) {
 
   r_offset <- get_sm_element_offset(theme$construct.reflective.shape)
   a_offset <- get_sm_element_offset(theme$construct.compositeA.shape)
@@ -708,10 +622,10 @@ get_construct_element_size <- function(model, theme) {
   c_height_offset <- max(r_offset$height, a_offset$height, b_offset$height)
 
   construct_width <- max(
-    graphics::strwidth(model$constructs, font = theme$sm.node.label.fontsize, units = "in")
+    graphics::strwidth(constructs, font = theme$sm.node.label.fontsize, units = "in")
   ) + c_width_offset
   construct_height <- max(
-    graphics::strheight(model$constructs, font = theme$sm.node.label.fontsize, units = "in")
+    graphics::strheight(constructs, font = theme$sm.node.label.fontsize, units = "in")
   ) + c_height_offset
 
   c(construct_width, construct_height)
@@ -721,11 +635,11 @@ get_construct_element_size <- function(model, theme) {
 #'
 #' Currently orients on reflective theme settings
 #'
-#' @param model the model to use
+#' @param items the measurement item names
 #' @param theme the theme to use
 #'
 #' @return Returns a two-element vector with c(width, height)
-get_manifest_element_size <- function(model, theme) {
+get_manifest_element_size <- function(items, theme) {
   r_offset <- get_mm_element_offset(theme$manifest.reflective.shape)
   a_offset <- get_mm_element_offset(theme$manifest.compositeA.shape)
   b_offset <- get_mm_element_offset(theme$manifest.compositeB.shape)
@@ -734,10 +648,10 @@ get_manifest_element_size <- function(model, theme) {
   i_height_offset <- max(r_offset$height, a_offset$height, b_offset$height)
 
   item_width <- max(
-    graphics::strwidth(model$mmVariables,font = theme$mm.node.label.fontsize, units = "in")
+    graphics::strwidth(items,font = theme$mm.node.label.fontsize, units = "in")
   ) + i_width_offset
   item_height <- max(
-    graphics::strheight(model$mmVariables,font = theme$mm.node.label.fontsize, units = "in")
+    graphics::strheight(items,font = theme$mm.node.label.fontsize, units = "in")
   ) + i_height_offset
 
   c(item_width, item_height)
@@ -817,51 +731,25 @@ get_sm_element_offset <- function(element) {
 # ___________________  ----
 # 1. Structural Model ----------------------
 
-# construct structural model using subgraphs
-dot_component_sm <- function(model, theme, structure_only = FALSE, alpha = 0.05) {
-  sm_nodes <- extract_sm_nodes(model, theme, structure_only = structure_only)
-  sm_node_style <- get_sm_node_style(theme)
-  sm_edges <- extract_sm_edges(model, theme, alpha = alpha)
-  sm_edge_style <- get_sm_edge_style(theme)
+format_structural_subgraph <- function(nodes, edges, theme) {
+  node_style <- get_sm_node_style(theme)
+  edge_section <- ""
+  if (!is.null(edges)) {
+    edge_style <- get_sm_edge_style(theme)
+    edge_section <- paste0("edge [\n", edge_style, "\n]\n", edges, "\n")
+  }
   glue_dot(paste0("// --------------------\n",
                   "// The structural model\n",
                   "// --------------------\n",
                   "subgraph sm {\n",
                   "rankdir = LR;\n",
                   "node [\n",
-                  "<<sm_node_style>>\n",
+                  "<<node_style>>\n",
                   "]\n",
-                  "<<sm_nodes>>\n",
-                  "edge [\n",
-                  "<<sm_edge_style>>\n",
-                  "]\n",
-                  "<<sm_edges>>\n",
+                  "<<nodes>>\n",
+                  "<<edge_section>>",
                   "}\n"))
 }
-
-
-# Special case used when plotting  measurement models (ignores structural model edges!)
-dot_component_sm_parts <- function(model, theme){
-  #used for plotting measurement models
-  # This is a "hacky" solution. Because we create artificial models
-  # and did not want to create an artificial measurement model
-  # this function is used to plot only the SM part.
-  sm_nodes <- extract_sm_nodes(model, theme)
-  sm_node_style <- get_sm_node_style(theme)
-  glue_dot(paste0("// --------------------\n",
-                  "// The structural model\n",
-                  "// --------------------\n",
-                  "subgraph sm {\n",
-                  "rankdir = LR;\n",
-                  "node [\n",
-                  "<<sm_node_style>>\n",
-                  "]\n",
-                  "<<sm_nodes>>\n",
-                  "}\n"))
-}
-
-
-
 
 # 1.1 SM-Nodes ----
 
@@ -873,35 +761,27 @@ dot_component_sm_parts <- function(model, theme){
 #'
 #' @return Returns a string of the structural model in dot notation.
 extract_sm_nodes <- function(model, theme, structure_only = FALSE) {
-  sm_nodes <- model$constructs
-
-
-  # Add additional SM nodes for submodel
-  for (construct in model$constructs) {
-    c_type <- construct_type(model, construct)
-
-    if (!structure_only && is_HOC(model$mmMatrix, construct)) {
-
-      result <- construct_items(model$mmMatrix, construct)
-      sm_nodes <- c(sm_nodes, result)
-    }
+  constructs <- model$constructs
+  if (!structure_only) {
+    constructs <- structural_plot_nodes(constructs, model$mmMatrix)
   }
-  sm_nodes <- sapply(sm_nodes, format_sm_node, model, theme)
-  sm_nodes <- paste0(sm_nodes, collapse = "\n")
-  return(sm_nodes)
+  nodes <- vapply(constructs, function(construct) {
+    format_sm_node(construct, construct_type(model, construct), theme, model$rSquared)
+  }, character(1))
+  paste0(nodes, collapse = "\n")
 }
 
-
-
-
-
-
-
-
-
+structural_plot_nodes <- function(constructs, mm) {
+  higher_order <- constructs[vapply(constructs, function(construct) {
+    is_HOC(mm, construct)
+  }, logical(1))]
+  c(constructs, unlist(lapply(higher_order, function(construct) {
+    construct_items(mm, construct)
+  }), use.names = FALSE))
+}
 
 # format structural model node where appropriate
-format_sm_node <- function(construct, model, theme){
+format_sm_node <- function(construct, type, theme, r_squared = NULL) {
 
   # this is the unicode symbol for ^2
   if ( theme$plot.specialcharacters ) {
@@ -925,12 +805,12 @@ format_sm_node <- function(construct, model, theme){
   }
 
   # detect construct type
-  shape_string <- get_sm_node_shape(model, construct, theme)
+  shape_string <- format_sm_node_shape(type, theme)
 
   #detect if exogenous construct
-  if (construct %in% colnames(model$rSquared)) {
+  if (construct %in% colnames(r_squared)) {
     rstring <- paste0(r_string, "R", squared_symbol, " = ",
-                      round(model$rSquared[r_index, construct], theme$plot.rounding))
+                      round(r_squared[r_index, construct], theme$plot.rounding))
 
     label_string <- format_endo_node_label(theme, construct, rstring)
     formatted_node <- paste0("\"", construct, "\" ",
@@ -969,9 +849,11 @@ get_sm_node_style <- function(theme) {
 #'
 #' @return Returns a string that determines the shape of a node
 get_sm_node_shape <- function(model, construct, theme) {
-  c_type <- construct_type(model, construct)
+  format_sm_node_shape(construct_type(model, construct), theme)
+}
 
-  result <- switch(c_type,
+format_sm_node_shape <- function(type, theme) {
+  result <- switch(type,
                    "interaction" = ", shape = ellipse",
                    "C" = paste0(", shape = ", theme$construct.reflective.shape),
                    "B" = paste0(", shape = ", theme$construct.compositeB.shape),
@@ -1010,12 +892,9 @@ format_endo_node_label <- function(theme, name, rstring) {
 # 1.2 SM-Edges ----
 
 # extract structural model edges from a seminr model
-extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05) {
-
-  # Get information about model
-  nr <- nrow(model$smMatrix)
-  nc <- ncol(model$smMatrix)
-  sm <- model$smMatrix
+extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05, sm = model$smMatrix) {
+  sources <- path_sources(sm)
+  targets <- path_targets(sm)
 
   # start with empty set of edges
   sm_edges <- c()
@@ -1030,13 +909,13 @@ extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05) {
   }
 
   # for every path add an edge
-  for (i in 1:nrow(sm)) {
+  for (i in seq_along(sources)) {
 
     # since one estimation technique is used the default is to used betas
     if (theme$sm.edge.label.all_betas) {
         letter <- beta
     } else {
-      if ( !(sm[i, "source"] %in% colnames(model$rSquared))) {
+      if ( !(sources[i] %in% colnames(model$rSquared))) {
         letter <- gamma # when it is determined only by exogenous variables use gamma
       } else {
         letter <- beta
@@ -1048,7 +927,7 @@ extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05) {
       # format bootstrapped ---
       # create a summary for summary stats
       smry <- summary(model, alpha = alpha)
-      row_index <- paste0(sm[i, "source"], "  ->  ", sm[i, "target"])
+      row_index <- paste0(sources[i], "  ->  ", targets[i])
       ltbl <- smry$bootstrapped_paths
 
 
@@ -1096,7 +975,11 @@ extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05) {
       pvalue <- ""
       civalue <- ""
       stars <- ""
-      coef <- round(model$path_coef[sm[i, "source"], sm[i, "target"]], theme$plot.rounding)
+      coef <- if (is.null(model)) {
+        1
+      } else {
+        round(model$path_coef[sources[i], targets[i]], theme$plot.rounding)
+      }
       edge_width <- paste0(", penwidth = ", (abs(coef * theme$sm.edge.width_multiplier) + theme$sm.edge.width_offset))
       edge_style <- get_value_dependent_sm_edge_style(coef, theme)
     }
@@ -1115,7 +998,7 @@ extract_sm_edges <- function(model, theme, weights = 1, alpha = 0.05) {
     # add the weight
     edge_weight <- paste0("weight = ", weights)
     sm_edges <- c(sm_edges,
-                  paste0("\"", sm[i, "source"], "\" -> {\"", sm[i, "target"], "\"}","[", edge_weight, edge_label, edge_width, edge_style, "]"))
+                  paste0("\"", sources[i], "\" -> {\"", targets[i], "\"}","[", edge_weight, edge_label, edge_width, edge_style, "]"))
   }
   sm_edges <- paste0(sm_edges, collapse = "\n")
   return(sm_edges)
@@ -1171,38 +1054,26 @@ get_value_dependent_sm_edge_style <- function(value, theme){
 #' @return whether the construct is endogenous or not
 #' @export
 is_only_endogenous <- function(model, index) {
-  # get the mm_coding
   mm_coding <- extract_mm_coding(model)
-
-
-  # As lower order constructs are not part of the structural model,
-  # we cannot extract their coding directly.
-  # Check if this construct appears as a measurement (dimension) of a HOC.
-  item_name <- mm_coding[index, "name"]
-  parent_construct <- construct_of_item(model$mmMatrix, item_name)
-  is_higher_order_measurement <- if (!is.na(parent_construct)) is_HOC(model$mmMatrix, parent_construct) else FALSE
-
-  if(any(is_higher_order_measurement)) {
-    # cannot be sink
-    return(FALSE)
-  }
-
-  # otherwise test if it never appears in source
-  issink <- !any(mm_coding[index, ] %in% all_exogenous(model$smMatrix))
-
-  return(issink)
+  is_endogenous_measurement(
+    model$mmMatrix, mm_coding[index, "name"], mm_coding[index, "type"],
+    all_exogenous(model$smMatrix)
+  )
 }
 
+is_endogenous_measurement <- function(mm, construct, type, exogenous) {
+  parent <- construct_of_item(mm, construct)
+  if (!is.na(parent) && is_HOC(mm, parent)) {
+    return(FALSE)
+  }
+  !any(c(construct, type) %in% exogenous)
+}
 
 #' Generates the dot code for the measurement model
 #'
 #' @param model the model to use
 #' @param theme the theme to use
 dot_component_mm <- function(model, theme) {
-  sub_components_mm <- c(paste0("// ---------------------\n",
-                                "// The measurement model\n",
-                                "// ---------------------\n"))
-
   # we use mmMatrix because model$constructs does not contain HOCs
   if (is.null(model$hoc)) {
     mm_count <- length(intersect(construct_names(model$smMatrix), all_constructs(model$mmMatrix)))
@@ -1211,13 +1082,15 @@ dot_component_mm <- function(model, theme) {
   }
 
 
-  for (i in 1:mm_count) {
-    sub_component <- dot_subcomponent_mm(i, model, theme)
-    sub_components_mm <- c(sub_components_mm, sub_component)
-  }
+  format_measurement_subgraphs(mm_count, function(index) dot_subcomponent_mm(index, model, theme))
+}
 
-  glue_dot(paste0(sub_components_mm, collapse = "\n"))
-
+format_measurement_subgraphs <- function(count, render) {
+  header <- paste0("// ---------------------\n",
+                   "// The measurement model\n",
+                   "// ---------------------\n")
+  subgraphs <- vapply(seq_len(count), render, character(1))
+  glue_dot(paste0(c(header, subgraphs), collapse = "\n"))
 }
 
 #' generates the dot code for a subgraph (per construct)
@@ -1226,37 +1099,23 @@ dot_component_mm <- function(model, theme) {
 #' @param model the model to use
 #' @param theme the theme to use
 dot_subcomponent_mm <- function(index, model, theme) {
-
   mm_coding <- extract_mm_coding(model)
-
-  node_style <- get_mm_node_style(theme)
-
-  # test-flags for component types
-  is_reflective <- mm_coding[index, "type"] == "C"
-  is_interaction <- mm_coding[index, "type"] == "interaction"
-  # is_higher_order <- startsWith(mm_coding[index, "type"], "HOC") # maybe we need this later?
-
-  # debug:
-  # print(mm_coding[index, ])
-  # no measurement for interaction terms
-  # TODO: two-stage interaction
-  if (is_interaction) {
+  construct <- mm_coding[index, "name"]
+  type <- mm_coding[index, "type"]
+  if (type == "interaction") {
     return("")
   }
 
-  #if (is_reflective) {
-  #  edge_style <- get_mm_edge_style(theme, forward = FALSE)
-  #} else {
-  #  edge_style <- get_mm_edge_style(theme, forward = TRUE)
-  #}
+  items <- construct_items(model$mmMatrix, construct)
+  endogenous <- is_only_endogenous(model, index)
+  nodes <- format_mm_nodes(items, type, theme)
+  edges <- format_mm_edges(construct, items, type, endogenous, theme, model)
+  format_measurement_subgraph(index, type, endogenous, nodes, edges, theme)
+}
 
-  c_type <- construct_type(model, mm_coding[index, "name"])
-  flip <- is_only_endogenous(model, index)
-  edge_style <- get_mm_edge_style(theme, c_type, flip)
-
-  nodes <- extract_mm_nodes(index, model, theme)
-  edges <- extract_mm_edges(index, model, theme)
-
+format_measurement_subgraph <- function(index, type, endogenous, nodes, edges, theme) {
+  node_style <- get_mm_node_style(theme)
+  edge_style <- get_mm_edge_style(theme, type, endogenous)
   sub_component <- glue_dot(paste0(c("subgraph construct_<<index>> {",
                                      "node [",
                                      "<<node_style>>",
@@ -1310,17 +1169,8 @@ get_mm_node_style <- function(theme) {
 
 
 
-#' gets the individual nodes and applies formatting
-#'
-#' @param index the index of the construct
-#' @param model the model to use
-#' @param theme the theme to use
-extract_mm_nodes <- function(index, model, theme) {
-  mm_coding <- extract_mm_coding(model)
-  construct <- mm_coding[index, "name"]
-  items <- construct_items(model$mmMatrix, construct)
-
-  shape <- get_mm_node_shape(model, construct, theme)
+format_mm_nodes <- function(items, type, theme) {
+  shape <- get_mm_node_shape(type, theme)
   nodes <- paste0(
       paste0("\"", items, "\" [label = \"", items, "\"", shape, "]"),
     collapse = "\n")
@@ -1332,15 +1182,12 @@ extract_mm_nodes <- function(index, model, theme) {
 
 #' Get a string to insert into a node specification using the themed shape
 #'
-#' @param model the model to use
-#' @param construct the construct to use
+#' @param type the construct type
 #' @param theme the theme to use
 #'
 #' @return Returns a string that determines the shape of a node
-get_mm_node_shape <- function(model, construct, theme) {
-  c_type <- construct_type(model, construct)
-
-  result <- switch(c_type,
+get_mm_node_shape <- function(type, theme) {
+  result <- switch(type,
                    "interaction" = ", shape = ellipse",
                    "C" = paste0(", shape = ", theme$manifest.reflective.shape),
                    "B" = paste0(", shape = ", theme$manifest.compositeB.shape),
@@ -1478,18 +1325,8 @@ use_construct_weights <- function(theme, construct_type) {
 }
 
 
-#' extract mm edges from model for a given index of all constructs
-#'
-#' @param index the index of the construct
-#' @param model the model to use
-#' @param theme the theme to use
-#' @param weights a default weight for measurment models (high values suggested)
-extract_mm_edges <- function(index, model, theme, weights = 1000) {
-
-  mm_coding <- extract_mm_coding(model)
-  construct <- mm_coding[index, "name"]
-  items <- construct_items(model$mmMatrix, construct)
-
+format_mm_edges <- function(construct, items, type, endogenous, theme,
+                            model = NULL, weights = 1000) {
   edges <- ""
 
   # determine letter to use (What is with A and B type constructs?)
@@ -1506,10 +1343,7 @@ extract_mm_edges <- function(index, model, theme, weights = 1000) {
       weights <- weights + stats::runif(1)
     }
 
-    construct_variable <- construct
-
-    use_weights <- use_construct_weights(theme,
-                                                  construct_type(model, construct_variable))
+    use_weights <- use_construct_weights(theme, type)
 
 
     # If interaction variable, we skip
@@ -1528,11 +1362,9 @@ extract_mm_edges <- function(index, model, theme, weights = 1000) {
       # bootstrapped version ---
       smry <- summary(model)
       row_index <-
-        paste0(manifest_variable, "  ->  ", construct_variable)
+        paste0(manifest_variable, "  ->  ", construct)
       ltbl <- smry$bootstrapped_loadings
 
-      use_weights <- use_construct_weights(theme,
-                                           construct_type(model, construct_variable))
       if (use_weights) {
         ltbl <- smry$bootstrapped_weights
       }
@@ -1564,10 +1396,11 @@ extract_mm_edges <- function(index, model, theme, weights = 1000) {
       civalue <- ""
     }
 
-    # extract_mm_edge_value gets the correct value for bootstrapped and non bootstrapped models
-    loading <- extract_mm_edge_value(model, theme,
-                                     indicator = manifest_variable,
-                                     construct = construct_variable)
+    loading <- if (is.null(model)) {
+      1
+    } else {
+      extract_mm_edge_value(model, theme, manifest_variable, construct)
+    }
 
     if (theme$mm.edge.label.show) {
       edge_label <- format_edge_boot_label(theme$mm.edge.boot.template, letter,
@@ -1579,13 +1412,13 @@ extract_mm_edges <- function(index, model, theme, weights = 1000) {
     edge_style <-
       get_value_dependent_mm_edge_style(loading, theme)
 
-    if(is_only_endogenous(model,index)) {
-      source_node <- construct_variable
+    if (endogenous) {
+      source_node <- construct
       target_node <- manifest_variable
     } else {
       # TODO flip edges
       source_node <- manifest_variable
-      target_node <- construct_variable
+      target_node <- construct
     }
 
     # append edge

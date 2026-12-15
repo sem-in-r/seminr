@@ -40,5 +40,24 @@ test_that("dot_graph does not fail for a specified model", {
   #vdiffr::expect_doppelganger(title = "reflectives and composite", fig = plot, writer = write_test)
 })
 
+test_that("specified interactions render without estimated coefficients", {
+  measurement <- constructs(
+    reflective("Predictor", c("p1", "p2")),
+    reflective("Moderator", c("m1", "m2")),
+    reflective("Outcome", c("o1", "o2")),
+    interaction_term("Predictor", "Moderator", method = product_indicator)
+  )
+  structure <- relationships(paths(c("Predictor", "Moderator", "Predictor*Moderator"), "Outcome"))
+  model <- specify_model(measurement, structure)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off())
+  graph <- dot_graph(model)
+  expect_match(graph, '"Predictor*Moderator" [label=', fixed = TRUE)
+  expect_match(graph, '"Predictor*Moderator" -> {"Outcome"}', fixed = TRUE)
+  expect_match(graph, '"Outcome" -> {"o1"}', fixed = TRUE)
+  expect_no_match(graph, 'R^2 = ', fixed = TRUE)
+})
+
 # Cleanup
 unlink("Rplots.pdf")

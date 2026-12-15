@@ -30,8 +30,8 @@ dot_graph_htmt <- function(model, title = "HTMT Plot", theme = seminr::seminr_th
 
   global_style <- get_global_htmt_style(thm)
 
-  thm$sm.node.width  <- get_construct_element_size(model, thm)[1]
-  thm$sm.node.height <- get_construct_element_size(model, thm)[2]
+  thm$sm.node.width  <- get_construct_element_size(model$constructs, thm)[1]
+  thm$sm.node.height <- get_construct_element_size(model$constructs, thm)[2]
 
   htmt_component <- dot_component_htmt(model, thm, htmt_threshold, omit_threshold_edges, use_ci)
 

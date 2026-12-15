@@ -4,10 +4,10 @@
 \alias{get_manifest_element_size}
 \title{Gets the optimal size for manifest elements in the plot}
 \usage{
-get_manifest_element_size(model, theme)
+get_manifest_element_size(items, theme)
 }
 \arguments{
-\item{model}{the model to use}
+\item{items}{the measurement item names}
 
 \item{theme}{the theme to use}
 }
