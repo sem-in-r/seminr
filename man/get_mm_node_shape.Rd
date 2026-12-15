@@ -4,12 +4,10 @@
 \alias{get_mm_node_shape}
 \title{Get a string to insert into a node specification using the themed shape}
 \usage{
-get_mm_node_shape(model, construct, theme)
+get_mm_node_shape(type, theme)
 }
 \arguments{
-\item{model}{the model to use}
-
-\item{construct}{the construct to use}
+\item{type}{the construct type}
 
 \item{theme}{the theme to use}
 }
