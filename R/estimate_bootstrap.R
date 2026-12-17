@@ -214,31 +214,18 @@ bootstrap_model <- function(seminr_model, nboot = 500, cores = NULL, seed = NULL
       paths_means <- matrix(means[start:end], nrow = path_rows, ncol = path_cols)
       paths_sds <- matrix(sds[start:end], nrow = path_rows, ncol = path_cols)
 
-      # Create the bootstrapped paths matrix (take care to not be stranded with a single column/row vector)
-      paths_descriptives <- cbind(seminr_model$path_coef, paths_means, paths_sds)
+      # Keep structural rows and columns even when a statistic is zero.
+      path_coef <- seminr_model$path_coef
+      antecedent_rows <- rownames(path_coef) %in% all_exogenous(structural_model)
+      outcome_cols <- colnames(path_coef) %in% all_endogenous(structural_model)
+      outcomes <- colnames(path_coef)[outcome_cols]
+      col_names <- as.vector(outer(outcomes, c("PLS Est.", "Boot Mean", "Boot SD"), paste))
 
-      # Clean the empty paths (take care to not be stranded with a single column/row vector)
-      filled_cols <- apply(paths_descriptives != 0, 2, any, na.rm=TRUE)
-      filled_rows <- apply(paths_descriptives != 0, 1, any, na.rm=TRUE)
-      paths_descriptives <- subset(paths_descriptives, filled_rows, filled_cols)
-
-      # Get the names of endogenous variables
-      if (length(all_endogenous(structural_model)) == 1) {
-        dependant <- all_endogenous(structural_model)
-      } else {
-        dependant <- colnames(paths_descriptives[, 1:length(all_endogenous(structural_model)), drop = F])
-      }
-
-      # Construct the vector of column names
-      col_names <- c()
-      # Clean the column names
-      for (parameter in c("PLS Est.", "Boot Mean", "Boot SD")) {
-        for (i in 1:length(dependant)) {
-          col_names <- c(col_names, paste(dependant[i], parameter, sep = " "))
-        }
-      }
-
-      # Assign column names
+      paths_descriptives <- cbind(
+        path_coef[antecedent_rows, outcome_cols, drop = FALSE],
+        paths_means[antecedent_rows, outcome_cols, drop = FALSE],
+        paths_sds[antecedent_rows, outcome_cols, drop = FALSE]
+      )
       colnames(paths_descriptives) <- col_names
 
       # Create the matrix and array of bootstrapped loadings ----
@@ -327,15 +314,11 @@ bootstrap_model <- function(seminr_model, nboot = 500, cores = NULL, seed = NULL
       total_sds <- matrix(sds[start:end], nrow = path_rows, ncol = path_cols)
 
 
-      # Subset paths matrix (take care to not be stranded with a single column/row vector)
-      total_paths_descriptives <- cbind(total_matrix, total_means, total_sds)
-
-      # Clean the empty paths (take care to not be stranded with a single column/row vector)
-      filled_cols <- apply(total_paths_descriptives != 0, 2, any, na.rm=TRUE)
-      filled_rows <- apply(total_paths_descriptives != 0, 1, any, na.rm=TRUE)
-      total_paths_descriptives <- subset(total_paths_descriptives, filled_rows, filled_cols)
-
-      # Assign column names
+      total_paths_descriptives <- cbind(
+        total_matrix[antecedent_rows, outcome_cols, drop = FALSE],
+        total_means[antecedent_rows, outcome_cols, drop = FALSE],
+        total_sds[antecedent_rows, outcome_cols, drop = FALSE]
+      )
       colnames(total_paths_descriptives) <- col_names
 
       # Change the class of the descriptives objects
