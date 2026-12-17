@@ -127,12 +127,20 @@ estimate_pls <- function(data,
   message("Generating the seminr model")
   data[data == missing_value] <- NA
   rawdata <- data
-  if (!is.null(model)) {
-    data <- data[,all_LOC_items(model$measurement_model)]
-
+  indicators <- if (is.null(model)) {
+    all_LOC_items(measurement_model)
   } else {
-    data <- data[,all_LOC_items(measurement_model)]
+    all_LOC_items(model$measurement_model)
   }
+  missing_indicators <- setdiff(indicators, colnames(data))
+  if (length(missing_indicators) > 0L) {
+    stop(
+      "The data are missing measurement model indicators (",
+      paste(missing_indicators, collapse = ", "), ").",
+      call. = FALSE
+    )
+  }
+  data <- data[, indicators]
   data <- missing(data)
   # data <- stats::na.omit(data)
 
