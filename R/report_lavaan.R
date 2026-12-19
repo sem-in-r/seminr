@@ -29,16 +29,23 @@ summarize_cb_measurement <- function(object, alpha = 0.05) {
   # Get descriptives and correlations
   available_item_names <- intersect(names(object$data), model$item_names)
   item_data <- object$data[, available_item_names, drop = FALSE]
-  if (fit_options$missing %in% c("listwise", "pairwise")) {
-    cases <- lavaan::lavInspect(lavaan_output, "case.idx")
-    use <- if (fit_options$missing == "pairwise") "pairwise.complete.obs" else "everything"
-    item_correlations <- stats::cor(item_data[cases, , drop = FALSE], use = use)
-  } else if (anyNA(item_data)) {
-    sample_cov <- lavaan::lavInspect(lavaan_output, "sampstat")$cov
-    item_cov <- sample_cov[available_item_names, available_item_names, drop = FALSE]
-    item_correlations <- stats::cov2cor(item_cov)
+  # Item correlations follow the fit's missing-data method: Pearson on the
+  # cases lavaan used (listwise or pairwise), or the EM (h1) estimate under
+  # full-information ML. Other methods (e.g. available.cases) get pairwise
+  # Pearson, since their sample statistics can be polychoric or mixed.
+  fiml_methods <- c("ml", "ml.x", "two.stage", "robust.two.stage")
+  if (fit_options$missing %in% fiml_methods) {
+    if (anyNA(item_data)) {
+      sample_cov <- lavaan::lavInspect(lavaan_output, "sampstat")$cov
+      item_cov <- sample_cov[available_item_names, available_item_names, drop = FALSE]
+      item_correlations <- stats::cov2cor(item_cov)
+    } else {
+      item_correlations <- stats::cor(item_data)
+    }
   } else {
-    item_correlations <- stats::cor(item_data)
+    cases <- lavaan::lavInspect(lavaan_output, "case.idx")
+    use <- if (fit_options$missing == "listwise") "everything" else "pairwise.complete.obs"
+    item_correlations <- stats::cor(item_data[cases, , drop = FALSE], use = use)
   }
   construct_correlations <- lavaan::lavInspect(lavaan_output, what = "cor.lv")
 

@@ -140,25 +140,31 @@ test_that("Item correlations follow the fitted missing data method", {
   sm <- relationships(
     paths(from = c("Image", "Expectation"), to = "Satisfaction")
   )
-
   items <- intersect(names(data), construct_items(mm))
-  listwise <- estimate_cbsem(data, mm, sm, missing = "listwise")
-  used_rows <- lavaan::lavInspect(listwise$lavaan_output, "case.idx")
-  expect_equal(summary(listwise)$descriptives$correlations$items,
-               stats::cor(data[used_rows, items]))
 
+  # Default fit is listwise: Pearson correlations on the complete cases
+  listwise_cor <- summary(estimate_cbsem(data, mm, sm))$descriptives$correlations$items
+  expect_false(anyNA(listwise_cor))
+  expect_equal(dimnames(listwise_cor), list(items, items))
+  expect_equal(listwise_cor,
+               stats::cor(data[stats::complete.cases(data[, items]), items]))
+
+  # FIML: the EM estimate of the saturated model's correlations
+  em_cor <- lavaan::lavCor(data[, items], missing = "ml", output = "cor")
   fits <- list(
     estimate_cbsem(data, mm, sm, missing = "ml"),
     estimate_cfa(data, mm, missing = "ml")
   )
   for (fit in fits) {
-    cov <- lavaan::lavInspect(fit$lavaan_output, "sampstat")$cov
-    expect_equal(summary(fit)$descriptives$correlations$items,
-                 stats::cov2cor(cov[items, items, drop = FALSE]))
+    fiml_cor <- summary(fit)$descriptives$correlations$items
+    expect_false(anyNA(fiml_cor))
+    expect_equal(fiml_cor, em_cor[items, items], tolerance = 1e-6,
+                 ignore_attr = TRUE)
+    expect_false(isTRUE(all.equal(fiml_cor, listwise_cor)))
   }
 })
 
-test_that("Ordinal pairwise summaries retain Pearson item correlations", {
+test_that("Ordinal summaries retain Pearson item correlations", {
   data <- mobi
   mm <- constructs(
     reflective("Image", multi_items("IMAG", 1:5)),
@@ -173,11 +179,13 @@ test_that("Ordinal pairwise summaries retain Pearson item correlations", {
   incomplete$IMAG2[1:10] <- NA
   incomplete$CUSA3[11:20] <- NA
 
-  for (observed in list(data, incomplete)) {
-    fit <- estimate_cfa(observed, mm, estimator = "WLSMV",
-                       ordered = items, missing = "pairwise")
-    used_rows <- lavaan::lavInspect(fit$lavaan_output, "case.idx")
-    expect_equal(summary(fit)$descriptives$correlations$items,
-                 stats::cor(observed[used_rows, items], use = "pairwise.complete.obs"))
+  # pairwise and available.cases must both give Pearson, never polychoric
+  for (method in c("pairwise", "available.cases")) {
+    for (observed in list(data, incomplete)) {
+      fit <- estimate_cfa(observed, mm, estimator = "WLSMV",
+                          ordered = items, missing = method)
+      expect_equal(summary(fit)$descriptives$correlations$items,
+                   stats::cor(observed[, items], use = "pairwise.complete.obs"))
+    }
   }
 })

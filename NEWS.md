@@ -1,5 +1,9 @@
 # seminr (development version)
 
+### Fixed
+
+* `summary()` of CB-SEM and CFA models reported `NA` item correlations for every item with a missing value. Item correlations now follow the fit's missing-data method: Pearson correlations on the cases lavaan used under listwise deletion, pairwise Pearson correlations under pairwise or available-case methods (also for ordinal items), and the EM estimate of the saturated model under full-information ML (`missing = "ml"`) (#442).
+
 # seminr 2.6.0
 
 ### New features
