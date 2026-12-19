@@ -246,7 +246,12 @@ remotes::install_version("seminr", "2.3.3")       # Specific version
 
 ## CI/CD
 
-GitHub Actions runs `R CMD check --as-cran` on macOS, Windows, and Ubuntu (release R) plus Ubuntu (devel R). The workflow is defined in `.github/workflows/rcmdcheck.yml`.
+GitHub Actions runs `R CMD check --as-cran` via `.github/workflows/rcmdcheck.yml`, in two jobs:
+
+- **Release R** on macOS, Windows, and Ubuntu: runs on every pull request, on pushes to `master` and `develop`, and on manual dispatch.
+- **R-devel** on Ubuntu: runs on pushes to `master` and `develop`, weekly (Monday 03:00 UTC, against the default branch `master`), and on manual dispatch. It does **not** run on pull requests, because it reinstalls all dependencies without a cache and is slow.
+
+Before a CRAN submission, trigger the workflow manually on the release branch (`gh workflow run R-CMD-check --ref <branch>`) and confirm the devel job passes.
 
 Branches ending in `_noci` skip CI checks.
 
