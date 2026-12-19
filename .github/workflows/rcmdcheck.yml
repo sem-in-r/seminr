@@ -2,10 +2,13 @@ on:
   push:
     branches:
       - master
+      - develop
   pull_request:
     branches:
       - '**'
       - '!*_noci'
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 name: R-CMD-check
@@ -14,6 +17,7 @@ permissions: read-all
 
 jobs:
   R-CMD-check:
+    if: github.event_name != 'schedule'
     runs-on: ${{ matrix.config.os }}
     name: ${{ matrix.config.os }} (${{ matrix.config.r }})
 
@@ -24,7 +28,6 @@ jobs:
           - {os: macOS-latest, r: 'release'}
           - {os: windows-latest, r: 'release'}
           - {os: ubuntu-latest, r: 'release'}
-          - {os: ubuntu-latest, r: 'devel', http-user-agent: 'release'}
 
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -42,15 +45,40 @@ jobs:
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r-dependencies@v2
-        if: matrix.config.r != 'devel'
         with:
           extra-packages: any::rcmdcheck
           needs: check
 
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          upload-snapshots: true
+          build_args: 'c("--no-manual","--compact-vignettes=gs+qpdf")'
+
+  # R-devel is slow (dependencies are not cached), so it does not run on
+  # pull requests. It runs on pushes to master/develop, weekly, and on demand.
+  R-CMD-check-devel:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    name: ubuntu-latest (devel)
+
+    env:
+      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+      R_KEEP_PKG_SOURCE: yes
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: 'devel'
+          http-user-agent: 'release'
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
       # R-devel: disable cache to prevent stale .so files from causing
       # ABI mismatch errors (e.g., undefined symbol: PREXPR in rlang)
       - uses: r-lib/actions/setup-r-dependencies@v2
-        if: matrix.config.r == 'devel'
         with:
           extra-packages: any::rcmdcheck
           needs: check
