@@ -4,10 +4,10 @@
 \alias{get_construct_element_size}
 \title{Gets the optimal size for construct elements in the plot}
 \usage{
-get_construct_element_size(model, theme)
+get_construct_element_size(constructs, theme)
 }
 \arguments{
-\item{model}{the model to use}
+\item{constructs}{the construct names}
 
 \item{theme}{the theme to use}
 }
