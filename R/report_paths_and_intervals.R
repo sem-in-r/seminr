@@ -353,7 +353,7 @@ parse_boot_array_total_indirect <- function(original_matrix,
   if (all(original_matrix == 0))  return(c("No indirect effects"))
 
   if (any(!original_matrix == 0)) {
-    return_matrix <- parse_boot_array(original_matrix, tp - rp, alpha = 0.05)
+    return_matrix <- parse_boot_array(original_matrix, tp - rp, alpha = alpha)
 
   # Path <- c()
   # original <- c()
