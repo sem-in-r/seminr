@@ -119,6 +119,14 @@ test_that("Seminr summarizes the bootstrapped total indirect paths correctly", {
   expect_equal(as.vector(total_indirect[1, 1:6]), as.vector(total_indirect_control[1, 1:6]), tolerance = 0.00001)
 })
 
+test_that("Seminr applies alpha to the total indirect paths", {
+  ci <- summary(boot_seminr_model_indirect, alpha = 0.10)$bootstrapped_total_indirect_paths
+  expect_equal(colnames(ci)[5:6], c("5% CI", "95% CI"))
+  expect_equal(unname(ci["Image  ->  Value", 5:6]),
+               unname(total_indirect_ci(boot_seminr_model_indirect,
+                                        "Image", "Value", alpha = 0.10)))
+})
+
 context("evaluate_measurement_model() correctly evaluates FACTORS for class seminr_model\n")
 
 # Mixed measurement model: 2 reflective + 2 composite (different from shared setup above)
